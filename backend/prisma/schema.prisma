@@ -1,0 +1,244 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USERS & AUTHENTICATION
+// ============================================
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  password      String
+  name          String
+  phone         String?
+  role          Role           @default(USER)
+  isBlocked     Boolean        @default(false)
+  refreshToken  String?
+  
+  // Relations
+  categories    UserCategory[]
+  reservations  Reservation[]
+  matchPlayers  MatchPlayer[]
+  rankingEntries RankingEntry[]
+  newsCreated   News[]
+  
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([email])
+}
+
+enum Role {
+  USER
+  ADMIN
+  RESPONSABLE
+}
+
+// ============================================
+// CATEGORIES
+// ============================================
+
+model Category {
+  id            String         @id @default(uuid())
+  name          String         @unique
+  level         Int            @unique // 1=Principiante, 2=Aficionados, 3=Cuarta, 4=Tercera, 5=Open
+  description   String?
+  
+  // Relations
+  users         UserCategory[]
+  matches       Match[]
+  rankingEntries RankingEntry[]
+  
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([level])
+}
+
+model UserCategory {
+  id         String   @id @default(uuid())
+  userId     String
+  categoryId String
+  
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  
+  assignedAt DateTime @default(now())
+  
+  @@unique([userId, categoryId])
+  @@index([userId])
+}
+
+// ============================================
+// COURTS
+// ============================================
+
+model Court {
+  id            String        @id @default(uuid())
+  name          String
+  description   String?
+  isActive      Boolean       @default(true)
+  
+  // Relations
+  reservations  Reservation[]
+  blockedSchedules BlockedSchedule[]
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([isActive])
+}
+
+// ============================================
+// RESERVATIONS
+// ============================================
+
+model Reservation {
+  id            String    @id @default(uuid())
+  courtId       String
+  userId        String
+  startTime     DateTime
+  endTime       DateTime  // Siempre startTime + 90 minutos
+  isForRanking  Boolean   @default(false)
+  notes         String?
+  
+  // Relations
+  court         Court     @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match         Match?
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Evitar doble reserva: misma pista, mismo horario
+  @@unique([courtId, startTime])
+  @@index([userId])
+  @@index([startTime])
+}
+
+// ============================================
+// MATCHES & RANKING
+// ============================================
+
+model Match {
+  id            String       @id @default(uuid())
+  reservationId String       @unique
+  categoryId    String
+  status        MatchStatus  @default(PENDING)
+  
+  // Resultados
+  team1Score    Int?
+  team2Score    Int?
+  
+  // Aprobación
+  approvedBy    String?
+  approvedAt    DateTime?
+  rejectedReason String?
+  
+  // Relations
+  reservation   Reservation  @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  category      Category     @relation(fields: [categoryId], references: [id])
+  players       MatchPlayer[]
+  
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([status])
+  @@index([categoryId])
+}
+
+enum MatchStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model MatchPlayer {
+  id        String   @id @default(uuid())
+  matchId   String
+  userId    String
+  team      Int      // 1 o 2
+  
+  // Relations
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([matchId, userId])
+  @@index([matchId])
+  @@index([userId])
+}
+
+// ============================================
+// RANKING
+// ============================================
+
+model RankingEntry {
+  id          String   @id @default(uuid())
+  userId      String
+  categoryId  String
+  points      Int      @default(0)
+  matchesWon  Int      @default(0)
+  matchesLost Int      @default(0)
+  
+  // Relations
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([userId, categoryId])
+  @@index([categoryId, points])
+}
+
+// ============================================
+// BLOCKED SCHEDULES
+// ============================================
+
+model BlockedSchedule {
+  id        String   @id @default(uuid())
+  courtId   String?  // null = todas las pistas bloqueadas
+  startTime DateTime
+  endTime   DateTime
+  reason    String?
+  createdBy String   // userId del admin que creó el bloqueo
+  
+  // Relations
+  court     Court?   @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+
+  @@index([startTime, endTime])
+}
+
+// ============================================
+// NEWS
+// ============================================
+
+model News {
+  id          String   @id @default(uuid())
+  title       String
+  content     String
+  authorId    String
+  isPublished Boolean  @default(true)
+  
+  // Relations
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  
+  publishedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([publishedAt])
+}
